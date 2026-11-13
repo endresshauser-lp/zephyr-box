@@ -34,9 +34,23 @@ fi
 sudo update-ca-certificates
 
 # Create and/or activate python virtual environment
+SYSTEM_PYTHON_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 if [ -d "$PYTHON_VENV" ];
 then
-    echo "Python already initialized"
+    VENV_PYTHON_VERSION=""
+    if [ -f "$PYTHON_VENV/pyvenv.cfg" ];
+    then
+        VENV_PYTHON_VERSION=$(sed -n 's/^version\(_info\)\?[[:space:]]*=[[:space:]]*\([0-9]\+\.[0-9]\+\).*/\2/p' "$PYTHON_VENV/pyvenv.cfg" | head -n 1)
+    fi
+
+    if [ "$VENV_PYTHON_VERSION" != "$SYSTEM_PYTHON_VERSION" ] || [ ! -x "$PYTHON_VENV/bin/python3" ] || [ ! -d "$PYTHON_VENV/lib/python$SYSTEM_PYTHON_VERSION" ];
+    then
+        echo "Python version mismatch (venv: ${VENV_PYTHON_VERSION:-unknown}, system: $SYSTEM_PYTHON_VERSION). Recreating virtual environment..."
+        rm -rf "${PYTHON_VENV:?}"
+        python3 -m venv "$PYTHON_VENV"
+    else
+        echo "Python already initialized"
+    fi
 else
     python3 -m venv "$PYTHON_VENV"
 fi
