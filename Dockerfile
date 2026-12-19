@@ -2,7 +2,7 @@
 # --- Stage 1 ---
 # Build probe-rs
 #
-FROM ubuntu:24.04 AS probe-rs
+FROM ubuntu:26.04 AS probe-rs
 
 ENV RUST_VERSION=1.97.1
 ENV PROBE_RS_VERSION=0.32.0
@@ -23,8 +23,8 @@ RUN apt-get update \
 
 
 RUN wget --quiet --show-progress --progress=dot:giga \
-        https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init \
-    && echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4 rustup-init" | sha256sum -c - \
+        https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init \
+    && echo "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 rustup-init" | sha256sum -c - \
     && chmod +x rustup-init \
     && ./rustup-init -y --profile minimal --default-toolchain $RUST_VERSION --default-host x86_64-unknown-linux-gnu \
     && rm rustup-init \
@@ -33,40 +33,13 @@ RUN wget --quiet --show-progress --progress=dot:giga \
     && cargo install probe-rs-tools@=$PROBE_RS_VERSION --locked --root /opt/probe-rs --features remote
 
 #
-# Backport ccache from Ubuntu 26.04 (build from source for 24.04)
-#
-FROM ubuntu:26.04 AS ccache-source
-
-RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update \
-    && apt-get install --assume-yes --no-install-recommends dpkg-dev \
-    && apt-get source --download-only ccache \
-    && mv ccache_*.dsc ccache_*.tar.* /tmp/
-
-FROM ubuntu:24.04 AS ccache-backport
-
-COPY --from=ccache-source /tmp/ccache_* /tmp/src/
-
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends \
-        dpkg-dev \
-        devscripts \
-        equivs \
-    && cd /tmp/src \
-    && dpkg-source --extract ccache_*.dsc /tmp/build \
-    && cd /tmp/build \
-    && mk-build-deps --install --tool "apt-get --assume-yes --no-install-recommends" \
-    && dpkg-buildpackage --unsigned-source --unsigned-changes --build=binary \
-    && mv /tmp/ccache_*.deb /tmp/ccache.deb
-
-#
 # --- Stage 2 ---
 # Build include-what-you-use
 #
-FROM ubuntu:24.04 AS iwyu
+FROM ubuntu:26.04 AS iwyu
 
-ARG IWYU_VERSION=0.24
-ARG LLVM_VERSION=20
+ARG IWYU_VERSION=0.26
+ARG LLVM_VERSION=22
 
 RUN apt-get update \
     && apt-get upgrade --assume-yes \
@@ -85,7 +58,7 @@ RUN apt-get update \
 WORKDIR /tmp/iwyu
 RUN wget --quiet --show-progress --progress=dot:giga --output-document iwyu.tar.gz \
         https://github.com/include-what-you-use/include-what-you-use/archive/refs/tags/${IWYU_VERSION}.tar.gz \
-    && echo "897b4c864a983f493c8efef4a1a9a2d429fd7ead1011f7a41743ed7b6dbe8c2e iwyu.tar.gz" | sha256sum -c - \
+    && echo "ca3f157a5e6bf293cfb2fea585b103ec87245d02eaee0b6ab832665e740016eb iwyu.tar.gz" | sha256sum -c - \
     && tar --extract --gzip --file iwyu.tar.gz \
     && cmake -S include-what-you-use-${IWYU_VERSION} -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
@@ -101,7 +74,7 @@ RUN wget --quiet --show-progress --progress=dot:giga --output-document iwyu.tar.
 # --- Stage 3 ---
 # Build zephyr-box
 #
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG ZSDK_VERSION=1.0.1
 
@@ -114,6 +87,13 @@ ARG GID=1001
 ENV TZ=Europe/Zurich
 RUN ln --symbolic --no-dereference --force /usr/share/zoneinfo/$TZ /etc/localtime \
     && echo $TZ > /etc/timezone
+
+#
+# --- Locale ---
+#
+ENV LANG=C.UTF-8 \
+    LANGUAGE= \
+    LC_ALL=C.UTF-8
 
 #
 # --- General APT packages ---
@@ -132,14 +112,14 @@ RUN apt-get update \
         dos2unix \
         unzip \
         cppcheck \
-        llvm-20 \
-        clang-20 \
-        libclang-rt-20-dev \
-        clangd-20 \
-        lldb-20 \
-        clang-tidy-20 \
-        libfuzzer-20-dev \
-        libunwind-20-dev \
+        llvm-22 \
+        clang-22 \
+        libclang-rt-22-dev \
+        clangd-22 \
+        lldb-22 \
+        clang-tidy-22 \
+        libfuzzer-22-dev \
+        libunwind-22-dev \
         dotnet-sdk-10.0 \
         minicom \
         tmux \
@@ -150,7 +130,7 @@ RUN apt-get update \
         less \
     && rm --recursive --force /var/lib/apt/lists/*
 
-ENV PATH="/usr/lib/llvm-20/bin:$PATH"
+ENV PATH="/usr/lib/llvm-22/bin:$PATH"
 
 #
 # --- Configuration ---
@@ -177,6 +157,7 @@ RUN dpkg --add-architecture i386 \
         cmake \
         ninja-build \
         gperf \
+        ccache \
         dfu-util \
         device-tree-compiler \
         wget \
@@ -191,9 +172,9 @@ RUN dpkg --add-architecture i386 \
         make \
         gdb \
         gdbserver \
-        gcc-14 \
-        gcc-14-multilib \
-        g++-14-multilib \
+        gcc-16 \
+        gcc-16-multilib \
+        g++-16-multilib \
         libsdl2-dev \
         libmagic1 \
         libc6-dbg:i386 \
@@ -201,20 +182,11 @@ RUN dpkg --add-architecture i386 \
         exiftool \
         jq \
     && rm --recursive --force /var/lib/apt/lists/* \
-    && for cmd in cpp g++ gcc gcov gcc-ar gcc-nm gcc-ranlib gcov-dump gcov-tool lto-dump; do update-alternatives --install /usr/bin/$cmd $cmd /usr/bin/$cmd-14 50; done \
-    && for cmd in cpp g++ gcc gcov gcc-ar gcc-nm gcc-ranlib gcov-dump gcov-tool lto-dump; do update-alternatives --install /usr/bin/x86_64-linux-gnu-$cmd x86_64-linux-gnu-$cmd /usr/bin/x86_64-linux-gnu-$cmd-14 50; done \
-    && update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-14 50 \
-    && update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-14 50 \
+    && for cmd in cpp g++ gcc gcov gcc-ar gcc-nm gcc-ranlib gcov-dump gcov-tool lto-dump; do update-alternatives --install /usr/bin/$cmd $cmd /usr/bin/$cmd-16 50; done \
+    && for cmd in cpp g++ gcc gcov gcc-ar gcc-nm gcc-ranlib gcov-dump gcov-tool lto-dump; do update-alternatives --install /usr/bin/x86_64-linux-gnu-$cmd x86_64-linux-gnu-$cmd /usr/bin/x86_64-linux-gnu-$cmd-16 50; done \
+    && update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-16 50 \
+    && update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-16 50 \
     && ln -s x86_64-linux-gnu/asm /usr/include/asm
-
-#
-# --- Install backported ccache from Ubuntu 26.04 ---
-#
-COPY --from=ccache-backport /tmp/ccache.deb /tmp/ccache.deb
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends /tmp/ccache.deb \
-    && rm /tmp/ccache.deb \
-    && rm --recursive --force /var/lib/apt/lists/*
 
 #
 # --- Zephyr SDK toolchain ---
@@ -244,7 +216,7 @@ RUN apt-get update \
         ./google-chrome-stable_current_amd64.deb \
     && rm ./google-chrome-stable_current_amd64.deb \
     && wget --quiet --show-progress --progress=dot:giga \
-        https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chromedriver-linux64.zip \
+        https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chromedriver-linux64.zip \
     && unzip chromedriver-linux64.zip \
     && cp ./chromedriver-linux64/chromedriver /usr/bin/ \
     && rm --recursive ./chromedriver-linux64 \
@@ -272,7 +244,7 @@ RUN apt-get update \
     && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list \
     && sudo apt-get update \
     && sudo apt-get install nodejs --assume-yes \
-    && sudo npm install -g cspell@10.x dts-linter@0.5.x @github/copilot@1.x \
+    && sudo npm install -g cspell@10.x dts-linter@0.6.x @github/copilot@1.x \
     && rm --recursive --force /var/lib/apt/lists/*
 
 #
@@ -297,12 +269,12 @@ ENV GH_TELEMETRY=false
 # --- Install PowerShell ---
 #
 RUN wget --quiet --show-progress --progress=dot:giga \
-        https://github.com/PowerShell/PowerShell/releases/download/v7.6.10/powershell_7.6.10-1.deb_amd64.deb \
-    && echo "81a5a944702b116ea74c88b01ba5f1f46b1cd7c42c36d85e1bae90de1230b4d1 powershell_7.6.10-1.deb_amd64.deb" | sha256sum -c - \
+        https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell_7.6.11-1.deb_amd64.deb \
+    && echo "dba28fb5352c8f4a305ef5bdcbfac321419adb11183197e8a33b5aaf0b75c6e2 powershell_7.6.11-1.deb_amd64.deb" | sha256sum -c - \
     && sudo apt-get update \
     && sudo apt install --assume-yes --no-install-recommends \
-        ./powershell_7.6.10-1.deb_amd64.deb \
-    && rm powershell_7.6.10-1.deb_amd64.deb \
+        ./powershell_7.6.11-1.deb_amd64.deb \
+    && rm powershell_7.6.11-1.deb_amd64.deb \
     && rm --recursive --force /var/lib/apt/lists/* \
     && pwsh -Command "Set-PSRepository -InstallationPolicy Trusted -Verbose -Name PSGallery" \
     && pwsh -Command "Install-Module -Name PSScriptAnalyzer -Verbose -Scope AllUsers"
@@ -312,13 +284,13 @@ RUN wget --quiet --show-progress --progress=dot:giga \
 #
 RUN wget --quiet --show-progress --progress=dot:giga \
         --post-data "accept_license_agreement=accepted&submit=Download+software" \
-        https://www.segger.com/downloads/jlink/JLink_Linux_V994_x86_64.deb \
-    && echo "260a1816af070f24b119c1898197dd4e8f6ddda11a584624a7d554196ea26479 JLink_Linux_V994_x86_64.deb" | sha256sum -c - \
+        https://www.segger.com/downloads/jlink/JLink_Linux_V1014_x86_64.deb \
+    && echo "dc40fbe84ed8259e1cef4f41d3e0c884b65088e9cee45c298438d88568d8d8d7 JLink_Linux_V1014_x86_64.deb" | sha256sum -c - \
     && sudo apt-get update \
     && sudo ln -s /usr/bin/true /usr/bin/udevadm \
     && sudo apt install --assume-yes --no-install-recommends \
-        ./JLink_Linux_V994_x86_64.deb \
-    && rm JLink_Linux_V994_x86_64.deb \
+        ./JLink_Linux_V1014_x86_64.deb \
+    && rm JLink_Linux_V1014_x86_64.deb \
     && sudo rm -f /usr/bin/udevadm \
     && rm --recursive --force /var/lib/apt/lists/*
 
