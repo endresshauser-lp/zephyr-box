@@ -306,6 +306,21 @@ COPY --from=iwyu /opt/iwyu/ /opt/iwyu/
 ENV PATH="/opt/iwyu/bin:$PATH"
 
 #
+# --- Install Net-SNMP MIBs ---
+#
+RUN wget --quiet --show-progress --progress=dot:giga --output-document /tmp/net-snmp.tar.gz \
+        https://github.com/net-snmp/net-snmp/archive/refs/tags/v5.9.5.2.tar.gz \
+    && echo "dc67748f382f7c0d2c17b62aabb1445724d80bb20a09081b7f010c9c86b84d45 /tmp/net-snmp.tar.gz" | sha256sum -c - \
+    && mkdir --parents /usr/share/snmp/mibs \
+    && tar --extract --gzip --file /tmp/net-snmp.tar.gz \
+        --directory /usr/share/snmp/mibs \
+        --no-same-owner --no-same-permissions \
+        --strip-components=2 --wildcards "net-snmp-5.9.5.2/mibs/*.txt" \
+    && rm /tmp/net-snmp.tar.gz \
+    && sed --in-place 's/^mibs :$/# mibs :/' /etc/snmp/snmp.conf \
+    && grep --quiet '^# mibs :$' /etc/snmp/snmp.conf
+
+#
 # --- Remove 'ubuntu' user and create 'user' user ---
 #
 RUN userdel --remove ubuntu \
